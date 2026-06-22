@@ -1,13 +1,10 @@
 import {
   Keyboard,
   ScrollView,
-  Text,
   View,
   StyleSheet,
   Image,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as MediaLibrary from 'expo-media-library';
 import * as SQLite from 'expo-sqlite';
 import { useState, useEffect } from 'react';
 import * as NavigationBar from 'expo-navigation-bar';
@@ -19,7 +16,7 @@ let db = null;
 
 async function getDb() {
   if (db === null) {
-    db = await SQLite.openDatabaseAsync('correios');
+    db = await SQLite.openDatabaseAsync('correios_sixseven');
   }
   return db;
 }
@@ -29,7 +26,9 @@ const createTables = async () => {
     const database = await getDb();
     await database.execAsync(`
       CREATE TABLE IF NOT EXISTS entregas (
-        id INTEGER PRIMARY KEY AUTOINCREMENT
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task TEXT NOT NULL,
+        photo TEXT
       );
     `);
     console.log('tabela criada com sucesso');
@@ -38,24 +37,8 @@ const createTables = async () => {
   }
 };
 
-const gerarIdEntrega = async () => {
-  try {
-    const database = await getDb();
-    const result = await database.runAsync('INSERT INTO entregas DEFAULT VALUES;');
-    return result.lastInsertRowId;
-  } catch (error) {
-    console.log('erro ao gerar id da entrega ' + error.message);
-  }
-};
-
 export default function App() {
   const [tasks, setTasks] = useState([]);
-  //permissão para acessar a câmera
-  const [permissao, requestPermission] = useCameraPermissions();
-  //referência para a lente da câmera
-  const [cameraRef, setCameraRef] = useState(null);
-  //define qual tipo de câmera, frontal ou selfie
-  const [cameraType, setCameraType] = useState('back');
 
   useEffect(() => {
     NavigationBar.setVisibilityAsync('hidden');
@@ -65,19 +48,59 @@ export default function App() {
   useEffect(() => {
     async function iniciarBanco() {
       await createTables();
+      await getTasks();
     }
     iniciarBanco();
   }, []);
 
-  const addTask = async (task, photo) => {
-    if (task == null || task.trim() === '') return;
-    const id = await gerarIdEntrega();
-    setTasks([...tasks, { id, task, photo: photo ?? null }]);
-    Keyboard.dismiss();
+  const getTasks = async () => {
+    try {
+      const database = await getDb();
+      const results = await database.getAllAsync(
+        'SELECT * FROM entregas ORDER BY id DESC'
+      );
+      console.log('entregas carregadas com sucesso');
+      setTasks(results);
+    } catch (error) {
+      console.log('erro ao buscar as entregas ' + error.message);
+    }
   };
 
-  const deleteTask = (deleteId) => {
-    setTasks(tasks.filter((item) => item.id !== deleteId));
+  const addTask = async (task, photo) => {
+    if (task == null || task.trim() === '') {
+      alert("Entre com o local de entrega");
+      return;
+    }
+    
+    try {
+      const database = await getDb();
+      await database.runAsync(
+        'INSERT INTO entregas (task, photo) VALUES (?, ?)',
+        [task.trim(), photo ?? null]
+      );
+      
+      console.log('entrega adicionada com sucesso');
+      Keyboard.dismiss();
+      
+      await getTasks();
+    } catch (error) {
+      console.log('erro na inserção da entrega ' + error.message);
+    }
+  };
+
+  const deleteTask = async (deleteId) => {
+    try {
+      const database = await getDb();
+      await database.runAsync(
+        'DELETE FROM entregas WHERE id = ?',
+        [deleteId]
+      );
+      
+      console.log('entrega deletada com sucesso');
+      await getTasks();
+    } catch (error) {
+      console.log('erro ao deletar a entrega ' + error.message);
+    }
   };
 
   return (
@@ -105,6 +128,7 @@ export default function App() {
     </View>
   );
 }
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
